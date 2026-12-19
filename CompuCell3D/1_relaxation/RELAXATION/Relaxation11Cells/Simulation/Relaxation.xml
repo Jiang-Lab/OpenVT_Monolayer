@@ -1,0 +1,76 @@
+<CompuCell3D Revision="2" Version="4.6.0">
+   
+   <Metadata>
+      
+      <!-- Basic properties simulation -->
+      <NumberOfProcessors>1</NumberOfProcessors>
+      <DebugOutputFrequency>10</DebugOutputFrequency>
+      <!-- <NonParallelModule Name="Potts"/> -->
+   </Metadata>
+   
+   <Potts>
+      
+      <!-- Basic properties of CPM (GGH) algorithm -->
+      <Dimensions x="200" y="5" z="1"/>
+      <Steps>1001</Steps>
+      <Temperature>20.0</Temperature>
+      <NeighborOrder>2</NeighborOrder>
+      <Boundary_y>Periodic</Boundary_y>
+   </Potts>
+   
+   <Plugin Name="CellType">
+      
+      <!-- Listing all cell types in the simulation -->
+      <CellType TypeId="0" TypeName="Medium"/>
+      <CellType TypeId="1" TypeName="cell"/>
+      <CellType TypeId="2" TypeName="wall"/>
+      
+   </Plugin>
+   
+   <Plugin Name="Volume"/> 
+   <Plugin Name="CenterOfMass">
+   </Plugin>
+   <Plugin Name="NeighborTracker">
+   </Plugin>
+   <Plugin Name="BoundaryPixelTracker">
+      <NeighborOrder>2</NeighborOrder>
+   </Plugin>
+   
+   <Plugin Name="Contact">
+      <!-- Specification of adhesion energies -->
+            <Energy Type1="Medium" Type2="Medium">0.0</Energy>
+      <Energy Type1="Medium" Type2="cell">10.0</Energy>
+      <Energy Type1="Medium" Type2="wall">10.0</Energy>
+      <Energy Type1="cell" Type2="cell">20.0</Energy>
+      <Energy Type1="cell" Type2="wall">20.0</Energy>
+      <Energy Type1="wall" Type2="wall">20.0</Energy>
+      <NeighborOrder>2</NeighborOrder>
+   </Plugin>
+   
+    <Steppable Type="UniformInitializer">
+    <!-- Left cells: conceptual x = -25 to 0 -->
+        <Region>
+         <BoxMin x="75" y="0" z="0"/>
+         <BoxMax x="100" y="5" z="1"/>
+         <Gap>0</Gap>
+         <Width>5</Width>
+         <Types>cell</Types>
+      </Region>
+    <!-- Wall cell at x = 100 to 105 (conceptual x = 0 to +5) -->  
+      <Region>
+         <BoxMin x="100" y="0" z="0"/>
+         <BoxMax x="105" y="5" z="1"/>
+         <Gap>0</Gap>
+         <Width>5</Width>
+         <Types>wall</Types>
+      </Region>
+    <!-- Right cells: conceptual x = +5 to +30 -->  
+      <Region>
+         <BoxMin x="105" y="0" z="0"/>
+         <BoxMax x="130" y="5" z="1"/>
+         <Gap>0</Gap>
+         <Width>5</Width>
+         <Types>cell</Types>
+      </Region>
+   </Steppable>
+</CompuCell3D>
