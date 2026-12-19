@@ -1,0 +1,63 @@
+<CompuCell3D Revision="2" Version="4.6.0">
+   
+   <Metadata>
+      
+      <!-- Basic properties simulation -->
+      <NumberOfProcessors>1</NumberOfProcessors>
+      <DebugOutputFrequency>10</DebugOutputFrequency>
+      <!-- <NonParallelModule Name="Potts"/> -->
+   </Metadata>
+   
+   <Potts>
+      
+      <!-- Basic properties of CPM (GGH) algorithm -->
+      <Dimensions x="2000" y="2000" z="1"/>
+      <Steps>1000001</Steps>
+      <Temperature>20.0</Temperature>
+      <NeighborOrder>2</NeighborOrder>
+   </Potts>
+   
+   <Plugin Name="PixelTracker"/>
+   <Plugin Name="Connectivity">
+    <Penalty>100000</Penalty>
+   </Plugin>
+   
+   <Plugin Name="CellType">
+      
+      <!-- Listing all cell types in the simulation -->
+      <CellType TypeId="0" TypeName="Medium"/>
+      <CellType TypeId="1" TypeName="Tumor"/>
+      <CellType TypeId="2" TypeName="Quiescent" />
+   </Plugin>
+   
+   <Plugin Name="Volume"/>
+   <Plugin Name="CenterOfMass">
+   </Plugin>
+   <Plugin Name="NeighborTracker">
+   </Plugin>
+    <Plugin Name="BoundaryPixelTracker">
+      <NeighborOrder>2</NeighborOrder>
+   </Plugin>
+   <Plugin Name = "Contact">
+        <!-- Specification of adhesion energies -->
+        <Energy Type1="Medium" Type2="Medium">0.0</Energy>
+        <Energy Type1="Medium" Type2="Tumor">10.0</Energy>
+        <Energy Type1="Medium" Type2="Quiescent">10</Energy>
+        <Energy Type1="Tumor" Type2="Tumor">20.0</Energy>
+        <Energy Type1="Tumor" Type2="Quiescent">20</Energy>
+        <Energy Type1="Quiescent" Type2="Quiescent">20</Energy>
+        <NeighborOrder>2</NeighborOrder>
+   </Plugin>
+ 
+    
+   <Steppable Type="UniformInitializer">
+      <Region>
+         <BoxMin x="997" y="997" z="0"/>
+         <BoxMax x="1002" y="1002" z="1"/>
+         <Gap>0</Gap>
+         <Width>5</Width>
+         <Types>Tumor</Types>
+      </Region>
+   </Steppable>
+</CompuCell3D>
+
