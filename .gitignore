@@ -1,0 +1,8 @@
+# Python / CompuCell3D
+__pycache__/
+*.pyc
+# Node / Artistoo
+node_modules/
+# OS and simulation output
+.DS_Store
+output/
