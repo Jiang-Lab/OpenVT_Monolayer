@@ -42,3 +42,135 @@ bash CompuCell3D/4_inhibition/Monolayer_snapshots_to_10k/run_beta_gamma.sh \
 The monolayer workflows write `CC3D_5T_Monolayer_Metric_Data.csv` and, depending on the run configuration, cell centroid and cell-property snapshots. When present, `timing.csv` maps snapshot indices to recorded times. The time-to-target workflow also writes `cell_count_milestones.csv`. MCS means Monte Carlo steps.
 
 ## Artistoo
+
+```
+Artistoo/
+├── 1_relaxation/      relax.js                         (cell-relaxation / d90 test)
+├── 2_no_inhibition/   monolayer_B0.00_G0.00x1000.js    (beta=0, gamma=0, 1000 cells; + Roman render)
+├── 3_time_to_10k/     monolayer_B0.00_G0.00x10000.js   (time to 10,000 cells, sweeps + replicates)
+│                      run_sensitivity.sh  run_replicates.sh
+└── 4_inhibition/      monolayer_B0.00_G0.00x10000.js   (calibrated beta/gamma, snapshots to 10,000 cells)
+                       run_extrapolated.sh
+```
+
+---
+
+## 0. One-time setup
+
+```bash
+cd ~/.ssh/OpenVT_Monolayer/Artistoo
+npm install mersenne-twister canvas minimist
+```
+
+Make the scripts executable once: `chmod +x */*.sh`
+
+---
+
+## 1. Relaxation: `1_relaxation/`
+
+```bash
+cd 1_relaxation
+node relax.js
+```
+
+Runs 100 repeats of each of two strip simulations (11 cells; 11 center + 10
+boundary cells) and writes three tab-separated CSVs into the current folder:
+`average_sim1_11_cells.csv`, `average_sim2_11_center_cells.csv`,
+`average_sim2_21_cells.csv`. Time is normalized by 155 MCS, distances by the
+cell diameter (10 px). `--x <seed>` changes the base seed.
+
+
+---
+
+## 2. No inhibition (beta = 0, gamma = 0): `2_no_inhibition/`
+
+```bash
+cd 2_no_inhibition
+mkdir -p results_1000 && cd results_1000
+node ../monolayer_B0.00_G0.00x1000.js
+```
+
+Settings are the constants at the top of the file: `TARGET_CELLS`,
+`EXPORT_INTERVAL` (snapshot every N MCS, default 155), `INITIAL_VOLUME` (50),
+and `CI_PARAMS.beta` / `.gamma` (both 0 here).
+
+### Roman render (area-colored PNG, 300 cells)
+
+```bash
+cd 2_no_inhibition
+./run_roman_300.sh
+```
+
+It patches a temporary copy to stop at 300 cells on an 800x800 lattice, writes
+into `results_roman_300/`, and produces `roman_300cells.png` (8000x8000). Tunables
+are inside `exportRomanPNG`: `C_MAX` / `C_MIN` (end colors), `CONTRAST_GAMMA`
+(0.5; 1.0 = plain linear colormap), `BORDER_WIDTH_PX` (3).
+
+---
+
+## 3. Time to 10,000 cells with inhibition: `3_time_to_10k/`
+
+All scripts write one sub-folder per sim under `results_sensitivity/` and
+record finished sims in `completed_sensitivity.txt`, so re-running a script skips
+anything already done.
+
+### 3a. Beta and gamma sweeps
+
+```bash
+cd 3_time_to_10k
+nohup ./run_sensitivity.sh > sensitivity.log 2>&1 &
+```
+
+- Beta sweep with gamma = 0 (12 values, including 1.01 and 1.02) and gamma sweep
+  with beta = 0 (0.50 to 0.95 in steps of 0.05), 22 sims in total.
+- All 22 launch at once, so you need about 22 free cores.
+- Folders: `betasweep_B<beta>_G0.0/`, `gammasweep_B0.0_G<gamma>/`.
+
+### 3b. Replicates (both branches)
+
+```bash
+./run_replicates.sh            # both branches
+./run_replicates.sh beta       # beta only
+./run_replicates.sh gamma      # gamma only
+```
+
+- 5 replicates per value, at most 24 running at once (batched).
+- Gamma list: 0.08, 0.12, 0.16, 0.45, 0.50, 0.55, 0.70, 0.75, 0.80 (45 sims).
+- Beta list: edit `BETA_VALS` at the top of the script (defaults are the six
+  calibrated betas from `run_extrapolated.sh`, so 30 sims).
+- Folders: `gammareplicate_G<gamma>_rep<n>/`, `betareplicate_B<beta>_G0.0_rep<n>/`.
+- Each replicate gets a fresh random seed automatically.
+
+Use `nohup ... &` (as above) for anything long, so it survives you closing the terminal.
+
+---
+
+## 4. Snapshots to 10,000 cells at calibrated beta/gamma: `4_inhibition/`
+
+```bash
+cd 4_inhibition
+nohup ./run_extrapolated.sh > extrapolated.log 2>&1 &
+```
+
+Runs 11 sims at once (6 beta with gamma = 0, 5 gamma with beta = 0) using the
+beta/gamma values hard-coded at the top of the script, each chosen to hit a target time of
+1.1x, 2x, 5x, 10x, 20x and 40x of the baseline tau0 = 13.57. Snapshots are written
+every 500 MCS. If you recalibrate, replace the `BETA_VALS` / `GAMMA_VALS` lists with the
+output of `plot_and_fit_sensitivity.py`.
+
+---
+
+## What each run writes
+
+Into its own folder:
+
+| File | Contents |
+|---|---|
+| `snapshot_<n>.csv` | one row per cell: `x,y,r,a,f` (positions and radius divided by R0 = sqrt(50/pi), `a` = actual/target area, `f` = free fraction) |
+| `timing.csv` | `index,t`, where `t` = MCS / tau0 and tau0 = 770 MCS |
+| `simulation_log.txt` | full log, including every division |
+| `final_state_cells_<N>.png`, `roman_<N>cells.png` | only if `canvas` is installed |
+
+`snapshot_0.csv` is taken right after the 50-MCS burn-in (t = 0).
+
+
