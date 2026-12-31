@@ -5,8 +5,9 @@
 #
 #   - Gamma sweep: gamma varies, beta = 0
 #   - Beta sweep:  beta varies, gamma = 0
-#   - A run ends ONLY when it reaches the target cell count (default 10,000).
-#     No MCS cap, no stall watchdog, no wall-clock limit, no TST comparison.
+#   - Runs are intended to end when they reach the target cell count (default 10,000).
+#     XML <Steps> and K_MAX_MCS are large implementation ceilings, not the
+#     intended experimental stopping criterion. No wall-clock limit or stall watchdog.
 #     Runs may take hundreds of thousands of MCS and several days.
 #
 # The only safety left: if CC3D crashes, that run is marked FAILED and the
@@ -26,15 +27,16 @@
 #   \- CC3D_time_to_10k_all_runs.csv     (one row per replicate)
 #
 # The CC3D project must use the sweep steppables (they read the K_* variables).
-# Set <Steps> in the XML high enough (e.g. 100000000) so it never ends a run.
+# The checked-in step ceilings are left unchanged; the target population is
+# expected to be reached well before them.
 #
 # Usage:
-#   ./run_parameter_sweep.sh                            # gamma sweep (default)
-#   ./run_parameter_sweep.sh --values "0.7 0.75"        # selected gamma values
-#   ./run_parameter_sweep.sh --beta --reps 3
-#   ./run_parameter_sweep.sh --gamma --parallel 2
-#   ./run_parameter_sweep.sh --summary-only
-#   ./run_parameter_sweep.sh --dry-run
+#   bash run_beta_gamma.sh                            # gamma sweep (default)
+#   bash run_beta_gamma.sh --values "0.7 0.75"        # selected gamma values
+#   bash run_beta_gamma.sh --beta --reps 3
+#   bash run_beta_gamma.sh --gamma --parallel 2
+#   bash run_beta_gamma.sh --summary-only
+#   bash run_beta_gamma.sh --dry-run
 ################################################################################
 
 set -eo pipefail
@@ -44,9 +46,12 @@ export LC_NUMERIC=C
 ## CONFIGURATION
 ## ============================================================================
 
-OUTPUT_ROOT="/Users/sheriffakeeb/MonolayerTumorGrowth/Results/Monolayer_Beta_Gamma_Sweep1"
-CC3D_BIN="$HOME/CompuCell3D/runScript.command"
-CC3D_PROJECT="/Users/sheriffakeeb/MonolayerTumorGrowth/Implementation/MONOLAYER/Monolayer_time_to_10k/Monolayer.cc3d"
+# Resolve paths from this checkout, not the caller's working directory.
+SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+OUTPUT_ROOT="${OUTPUT_ROOT:-$SCRIPT_DIR/../output/$(basename "$SCRIPT_DIR")/sweep}"
+# An explicit environment setting or a later command-line option takes precedence.
+CC3D_BIN="${CC3D_BIN:-$(command -v runScript.command || command -v runScript.sh || printf '%s\n' "$HOME/CompuCell3D/runScript.command")}"
+CC3D_PROJECT="${CC3D_PROJECT:-$SCRIPT_DIR/Monolayer.cc3d}"
 
 REPS=1
 PARALLEL_JOBS=1
@@ -106,9 +111,9 @@ tok() { echo "$1" | tr '.' 'p'; }
 usage() {
     cat << 'EOF'
 
-CompuCell3D Monolayer Parameter Sweep - Gamma & Beta (no limits)
+CompuCell3D Monolayer Parameter Sweep - Gamma & Beta
 
-USAGE: run_parameter_sweep.sh [OPTIONS]
+USAGE: run_beta_gamma.sh [OPTIONS]
 
 SWEEP SELECTION:
   --gamma                 Gamma sweep (beta = 0)   [default]
@@ -122,14 +127,15 @@ OPTIONS:
   --cells N               Termination cell count (default: 10000)
   --retry-failed          Re-run everything that is not SUCCESS
   --summary-only          Only rebuild the summary CSVs
-  --dry-run               Print commands without executing
+  --dry-run               Preview without running CC3D (writes metadata/status)
   --cc3d-bin PATH         Override CC3D runner
   --project PATH          Override CC3D project
   --output-root PATH      Override output directory
   --help                  Show this message
 
-NOTE: runs have no MCS cap and no time limit. They end only at the target cell
-count (or if CC3D exits / crashes). Stop a sweep with Ctrl-C.
+NOTE: the intended endpoint is the target cell count. The XML step limit and
+K_MAX_MCS are large placeholder ceilings, not planned time cutoffs. There is
+no wall-clock limit. Stop a sweep with Ctrl-C.
 
 EOF
     exit 0
@@ -171,7 +177,7 @@ validate_setup() {
     log_info "Validating setup..."
     [ -f "$CC3D_PROJECT" ] || { log_error "CC3D project not found: $CC3D_PROJECT"; return 1; }
     log_debug "OK CC3D project: $CC3D_PROJECT"
-    [ -f "$CC3D_BIN" ] || { log_error "CC3D runner not found: '$CC3D_BIN'"; return 1; }
+    [ -f "$CC3D_BIN" ] && [ -x "$CC3D_BIN" ] || { log_error "CC3D runner missing or not executable: '$CC3D_BIN' (use --cc3d-bin)"; return 1; }
     log_debug "OK CC3D runner: $CC3D_BIN"
 
     local sim_dir steps
@@ -184,10 +190,7 @@ validate_setup() {
         steps=$(grep -ho '<Steps>[[:space:]]*[0-9]*' "$sim_dir"/*.xml 2>/dev/null | head -1 | tr -dc '0-9' || true)
         if [ -n "$steps" ]; then
             log_debug "OK XML <Steps> = $steps"
-            if [ "$steps" -lt 2000000 ]; then
-                log_warn "  <Steps>=$steps will end long runs before $MAX_CELL_COUNT cells (status STOPPED)."
-                log_warn "  Raise it (e.g. 100000000) so runs can go as long as they need."
-            fi
+            log_debug "  Implementation ceiling; target population is the intended endpoint."
         fi
         if grep -qs '<RandomSeed>' "$sim_dir"/*.xml; then
             log_warn "  XML has a fixed <RandomSeed>: replicates will be identical."
@@ -439,7 +442,7 @@ PYEOF
 
 main() {
     echo ""
-    echo -e "${BOLD}=== CompuCell3D Parameter Sweep - Gamma & Beta (no limits) ===${NC}"
+    echo -e "${BOLD}=== CompuCell3D Parameter Sweep - Gamma & Beta ===${NC}"
     echo ""
 
     if [ "$SUMMARY_ONLY" = true ]; then
@@ -453,7 +456,7 @@ main() {
     log_info "Configuration"
     log_info "  CC3D project:   $CC3D_PROJECT"
     log_info "  Output root:    $OUTPUT_ROOT"
-    log_info "  Termination:    $MAX_CELL_COUNT cells (no MCS cap, no time limit)"
+    log_info "  Termination:    $MAX_CELL_COUNT cells (population target; large placeholder step ceilings)"
     log_info "  Replicates:     $REPS per value, $PARALLEL_JOBS parallel"
     [ "$RUN_GAMMA_SWEEP" = true ] && log_info "  Gamma values:   ${GAMMA_VALUES[*]}"
     [ "$RUN_BETA_SWEEP" = true ]  && log_info "  Beta sweep:     ${#BETA_VALUES[@]} values (gamma = 0)"
