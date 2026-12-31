@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
-OUTPUT_ROOT="$HOME/MonolayerTumorGrowth/Results/Monolayer_Snapshots_to_10k"
-CC3D_BIN="$HOME/CompuCell3D/runScript.command"
-CC3D_PROJECT="$HOME/MonolayerTumorGrowth/Implementation/MONOLAYER/Monolayer_snapshots_to_10k/Monolayer.cc3d"
+# Resolve paths from this checkout, not the caller's working directory.
+SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+OUTPUT_ROOT="${OUTPUT_ROOT:-$SCRIPT_DIR/../output/$(basename "$SCRIPT_DIR")/sweep}"
+# An explicit environment setting or a later command-line option takes precedence.
+CC3D_BIN="${CC3D_BIN:-$(command -v runScript.command || command -v runScript.sh || printf '%s\n' "$HOME/CompuCell3D/runScript.command")}"
+CC3D_PROJECT="${CC3D_PROJECT:-$SCRIPT_DIR/Monolayer.cc3d}"
 PYTHON="${PYTHON:-python3}"
 REPS=1
 PARALLEL_JOBS=1
