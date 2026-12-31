@@ -20,11 +20,11 @@
 #           └── cell_centroid_data_NNN/
 #
 # Usage:
-#   ./run_relaxation_simple_final.sh              # 5 replicates (default)
-#   ./run_relaxation_simple_final.sh --reps 10   # 10 replicates
-#   ./run_relaxation_simple_final.sh --parallel 4  # 4 parallel jobs
-#   ./run_relaxation_simple_final.sh --dry-run    # Preview commands
-#   ./run_relaxation_simple_final.sh --verify    # Check outputs
+#   bash run_multiple.sh              # 10 replicates (default)
+#   bash run_multiple.sh --reps 10   # 10 replicates
+#   bash run_multiple.sh --parallel 4  # 4 parallel jobs
+#   bash run_multiple.sh --dry-run    # Preview commands
+#   bash run_multiple.sh --verify    # Check outputs
 ################################################################################
 
 set -euo pipefail
@@ -33,9 +33,12 @@ set -euo pipefail
 ## CONFIGURATION
 ## ============================================================================
 
-OUTPUT_ROOT="/Users/sheriffakeeb/MonolayerTumorGrowth/Results/Relaxation/Relaxation11Cells"
-CC3D_BIN="$HOME/CompuCell3D/runScript.command"
-CC3D_PROJECT="/Users/sheriffakeeb/MonolayerTumorGrowth/Implementation/RELAXATION/Relaxation11Cells/Relaxation.cc3d"
+# Resolve paths from this checkout, not the caller's working directory.
+SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+OUTPUT_ROOT="${OUTPUT_ROOT:-$SCRIPT_DIR/../output/$(basename "$SCRIPT_DIR")}"
+# An explicit environment setting or a later command-line option takes precedence.
+CC3D_BIN="${CC3D_BIN:-$(command -v runScript.command || command -v runScript.sh || printf '%s\n' "$HOME/CompuCell3D/runScript.command")}"
+CC3D_PROJECT="${CC3D_PROJECT:-$SCRIPT_DIR/Relaxation.cc3d}"
 
 REPS=10
 PARALLEL_JOBS=10
@@ -80,27 +83,28 @@ usage() {
 ║        CompuCell3D Relaxation Runner — Simple Multi-Replicate             ║
 ╚════════════════════════════════════════════════════════════════════════════╝
 
-USAGE: run_relaxation_simple_final.sh [OPTIONS]
+USAGE: run_multiple.sh [OPTIONS]
 
 OPTIONS:
-  --reps N                    Number of replicates (default: 5)
-  --parallel N                Parallel jobs (default: 1 = sequential)
-  --max-mcs N                 Simulation length (default: 1000)
+  --reps N                    Number of replicates (default: 10)
+  --parallel N                Parallel jobs (default: 10; 1 = sequential)
+  --max-mcs N                 Runner MCS setting (default: 1000)
   --quick-test                Single replicate for validation
-  --dry-run                   Print commands without executing
+  --dry-run                   Preview without running CC3D (writes metadata/status)
   --verify                    Check output files from previous run
   --cc3d-bin PATH             Override CC3D runner path
+  --project PATH              Override CC3D project path
   --output-root PATH          Override output directory
   --help                      Show this message
 
 EXAMPLES:
 
-  ./run_relaxation_simple_final.sh                    # 5 replicates
-  ./run_relaxation_simple_final.sh --reps 10          # 10 replicates
-  ./run_relaxation_simple_final.sh --reps 10 --parallel 4
-  ./run_relaxation_simple_final.sh --quick-test       # 1 replicate
-  ./run_relaxation_simple_final.sh --dry-run          # Preview
-  ./run_relaxation_simple_final.sh --verify           # Check outputs
+  bash run_multiple.sh                    # 10 replicates
+  bash run_multiple.sh --reps 10          # 10 replicates
+  bash run_multiple.sh --reps 10 --parallel 4
+  bash run_multiple.sh --quick-test       # 1 replicate
+  bash run_multiple.sh --dry-run          # Preview
+  bash run_multiple.sh --verify           # Check outputs
 
 PYTHON STEPPABLES SETUP:
 
@@ -129,6 +133,7 @@ while [[ $# -gt 0 ]]; do
         --parallel)          PARALLEL_JOBS="$2";        shift 2 ;;
         --max-mcs)           MAX_MCS="$2";              shift 2 ;;
         --cc3d-bin)          CC3D_BIN="$2";             shift 2 ;;
+        --project)           CC3D_PROJECT="$2";         shift 2 ;;
         --output-root)       OUTPUT_ROOT="$2";          shift 2 ;;
         --quick-test)        QUICK_TEST=true; REPS=1;   shift ;;
         --dry-run)           DRY_RUN=true;              shift ;;
@@ -153,8 +158,8 @@ validate_setup() {
     fi
     log_debug "✓ CC3D project: $CC3D_PROJECT"
 
-    if [ ! -f "$CC3D_BIN" ]; then
-        log_error "CC3D runner not found: '$CC3D_BIN'"
+    if [ ! -f "$CC3D_BIN" ] || [ ! -x "$CC3D_BIN" ]; then
+        log_error "CC3D runner missing or not executable: '$CC3D_BIN' (use --cc3d-bin)"
         return 1
     fi
     log_debug "✓ CC3D runner: $CC3D_BIN"
@@ -295,7 +300,7 @@ verify_outputs() {
 
     while IFS= read -r -d '' rep_dir; do
         [ -d "$rep_dir" ] || continue
-        (( total++ ))
+        (( ++total ))
 
         # Check status
         local status=""
@@ -303,16 +308,16 @@ verify_outputs() {
         [ "$status" = "DRY_RUN" ] && continue
 
         if [[ "$status" != SUCCESS* ]]; then
-            (( failed++ ))
+            (( ++failed ))
             log_warn "FAILED: $rep_dir"
             continue
         fi
 
         # Check required files
         local check_ok=true
-        [ -f "$rep_dir/metadata.txt" ] || { log_warn "  MISSING: metadata.txt"; check_ok=false; (( missing++ )); }
-        [ -f "$rep_dir/status.txt" ] || { log_warn "  MISSING: status.txt"; check_ok=false; (( missing++ )); }
-        [ -f "$rep_dir/sim.log" ] || { log_warn "  MISSING: sim.log"; check_ok=false; (( missing++ )); }
+        [ -f "$rep_dir/metadata.txt" ] || { log_warn "  MISSING: metadata.txt"; check_ok=false; (( ++missing )); }
+        [ -f "$rep_dir/status.txt" ] || { log_warn "  MISSING: status.txt"; check_ok=false; (( ++missing )); }
+        [ -f "$rep_dir/sim.log" ] || { log_warn "  MISSING: sim.log"; check_ok=false; (( ++missing )); }
 
         # Check simulation output
         local sim_dir
@@ -322,12 +327,12 @@ verify_outputs() {
             local k
             k=$(echo "$sim_dir" | grep -oE '[0-9]+$')
             
-            [ -f "$sim_dir/data/Cell_Positions_${k}.csv" ] || { log_warn "  MISSING: Cell_Positions_${k}.csv"; check_ok=false; (( missing++ )); }
-            [ -f "$sim_dir/data/Tissue_Width_${k}.csv" ] || { log_warn "  MISSING: Tissue_Width_${k}.csv"; check_ok=false; (( missing++ )); }
-            [ -d "$sim_dir/cell_centroid_data_${k}" ] || { log_warn "  MISSING: cell_centroid_data_${k}/"; check_ok=false; (( missing++ )); }
+            [ -f "$sim_dir/data/Cell_Positions_${k}.csv" ] || { log_warn "  MISSING: Cell_Positions_${k}.csv"; check_ok=false; (( ++missing )); }
+            [ -f "$sim_dir/data/Tissue_Width_${k}.csv" ] || { log_warn "  MISSING: Tissue_Width_${k}.csv"; check_ok=false; (( ++missing )); }
+            [ -d "$sim_dir/cell_centroid_data_${k}" ] || { log_warn "  MISSING: cell_centroid_data_${k}/"; check_ok=false; (( ++missing )); }
         fi
 
-        $check_ok && (( ok++ ))
+        $check_ok && (( ++ok ))
 
     done < <(find "$OUTPUT_ROOT" -type d -path "*/rep_*" -maxdepth 1 -print0 2>/dev/null)
 
@@ -398,7 +403,7 @@ main() {
             local status
             status=$(cat "$rep_dir/status.txt" 2>/dev/null || echo "")
             if [[ "$status" == SUCCESS* ]]; then
-                (( skipped++ ))
+                (( ++skipped ))
                 continue
             fi
         fi
@@ -413,7 +418,7 @@ main() {
             run_simulation "$k" "$rep_dir" "$sim_dir" "$seed"
         fi
 
-        (( submitted++ ))
+        (( ++submitted ))
     done
 
     if [ "$PARALLEL_JOBS" -gt 1 ]; then
