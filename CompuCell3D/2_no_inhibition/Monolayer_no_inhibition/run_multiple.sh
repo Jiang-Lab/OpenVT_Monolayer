@@ -5,9 +5,9 @@
 #
 # Runs N replicates of each mode. The mode is decided by WHICH CC3D PROJECT
 # is run (no STOCHASTIC flag any more):
-#   stochastic    -> .../MONOLAYER/Monolayer/Monolayer.cc3d
+#   stochastic    -> the supplied stochastic project
 #                    (division when targetVolume >= X*A00, X ~ N(2, 0.4))
-#   deterministic -> .../MONOLAYER/Monolayer_deterministic/Monolayer.cc3d
+#   deterministic -> the supplied deterministic project
 #                    (division when targetVolume >= 2*A00)
 #
 # Output directory structure (Python writes directly into each rep folder):
@@ -39,13 +39,13 @@
 #   BETA, GAMMA, REP, K_SEED, K_MAX_MCS, K_CELL_COUNT, K_OUTPUT_DIR
 #
 # Usage:
-#   ./run_monolayer_batch.sh                    # 100 stoch + 100 det (default)
-#   ./run_monolayer_batch.sh --reps 10          # 10 of each
-#   ./run_monolayer_batch.sh --stochastic-only
-#   ./run_monolayer_batch.sh --deterministic-only
-#   ./run_monolayer_batch.sh --parallel 4       # 4 parallel jobs
-#   ./run_monolayer_batch.sh --dry-run
-#   ./run_monolayer_batch.sh --verify
+#   bash run_multiple.sh                    # 100 stoch + 100 det (default)
+#   bash run_multiple.sh --reps 10          # 10 of each
+#   bash run_multiple.sh --stochastic-only
+#   bash run_multiple.sh --deterministic-only
+#   bash run_multiple.sh --parallel 4       # 4 parallel jobs
+#   bash run_multiple.sh --dry-run
+#   bash run_multiple.sh --verify
 ################################################################################
 
 set -eo pipefail
@@ -55,11 +55,16 @@ export LC_NUMERIC=C   # make printf use '.' as decimal separator
 ## CONFIGURATION
 ## ============================================================================
 
-OUTPUT_ROOT="/Users/sheriffakeeb/MonolayerTumorGrowth/Results/Monolayer"
-CC3D_BIN="$HOME/CompuCell3D/runScript.command"
+# Resolve paths from this checkout, not the caller's working directory.
+SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+OUTPUT_ROOT="${OUTPUT_ROOT:-$SCRIPT_DIR/../output/$(basename "$SCRIPT_DIR")/batch}"
+# An explicit environment setting or a later command-line option takes precedence.
+CC3D_BIN="${CC3D_BIN:-$(command -v runScript.command || command -v runScript.sh || printf '%s\n' "$HOME/CompuCell3D/runScript.command")}"
 
-PROJECT_STOCHASTIC="/Users/sheriffakeeb/MonolayerTumorGrowth/Implementation/MONOLAYER/Monolayer/Monolayer.cc3d"
-PROJECT_DETERMINISTIC="/Users/sheriffakeeb/MonolayerTumorGrowth/Implementation/MONOLAYER/Monolayer_deterministic/Monolayer.cc3d"
+# The original paired projects are not included in this checkout.
+# Require the matching projects rather than silently changing division modes.
+PROJECT_STOCHASTIC="${PROJECT_STOCHASTIC:-}"
+PROJECT_DETERMINISTIC="${PROJECT_DETERMINISTIC:-}"
 
 REPS=100
 PARALLEL_JOBS=10
@@ -128,7 +133,7 @@ usage() {
 ║  CompuCell3D Monolayer Runner — Stochastic + Deterministic Multi-Replicate ║
 ╚════════════════════════════════════════════════════════════════════════════╝
 
-USAGE: run_monolayer_batch.sh [OPTIONS]
+USAGE: run_multiple.sh [OPTIONS]
 
 OPTIONS:
   --reps N                      Replicates per mode (default: 100)
@@ -140,23 +145,24 @@ OPTIONS:
   --stochastic-only             Run only stochastic (skip deterministic)
   --deterministic-only          Run only deterministic (skip stochastic)
   --quick-test                  Single replicate per mode for validation
-  --dry-run                     Print commands without executing
+  --dry-run                     Preview without running CC3D (writes metadata/status)
   --verify                      Check output files from previous run
   --cc3d-bin PATH               Override CC3D runner path
-  --stochastic-project PATH     Override stochastic .cc3d project
-  --deterministic-project PATH  Override deterministic .cc3d project
+  --stochastic-project PATH     Required for stochastic mode (or PROJECT_STOCHASTIC)
+  --deterministic-project PATH  Required for deterministic mode (or PROJECT_DETERMINISTIC)
   --output-root PATH            Override output directory
   --help                        Show this message
 
-EXAMPLES:
+EXAMPLES (set PROJECT_STOCHASTIC and PROJECT_DETERMINISTIC first,
+or supply the matching project flags for each selected mode):
 
-  ./run_monolayer_batch.sh                      # 100 stoch + 100 det
-  ./run_monolayer_batch.sh --reps 10            # 10 of each
-  ./run_monolayer_batch.sh --reps 50 --parallel 4
-  ./run_monolayer_batch.sh --stochastic-only
-  ./run_monolayer_batch.sh --quick-test         # 1 of each
-  ./run_monolayer_batch.sh --dry-run            # Preview
-  ./run_monolayer_batch.sh --verify             # Check outputs
+  bash run_multiple.sh                      # 100 stoch + 100 det
+  bash run_multiple.sh --reps 10            # 10 of each
+  bash run_multiple.sh --reps 50 --parallel 4
+  bash run_multiple.sh --stochastic-only
+  bash run_multiple.sh --quick-test         # 1 of each
+  bash run_multiple.sh --dry-run            # Preview
+  bash run_multiple.sh --verify             # Check outputs
 
 TIME SCALES:
   T = 155 MCS, tau = 5T = 775 MCS (one generation).
@@ -224,20 +230,20 @@ check_project_xml() {
 validate_setup() {
     log_info "Validating setup..."
 
-    if [ ! -f "$CC3D_BIN" ]; then
-        log_error "CC3D runner not found: '$CC3D_BIN'"
+    if [ ! -f "$CC3D_BIN" ] || [ ! -x "$CC3D_BIN" ]; then
+        log_error "CC3D runner missing or not executable: '$CC3D_BIN' (use --cc3d-bin)"
         return 1
     fi
     log_debug "✓ CC3D runner: $CC3D_BIN"
 
     if [ "$RUN_STOCHASTIC" = true ]; then
-        [ -f "$PROJECT_STOCHASTIC" ] || { log_error "Stochastic project not found: $PROJECT_STOCHASTIC"; return 1; }
+        [ -f "$PROJECT_STOCHASTIC" ] || { log_error "Stochastic project not found: $PROJECT_STOCHASTIC (set --stochastic-project)"; return 1; }
         log_debug "✓ Stochastic project:    $PROJECT_STOCHASTIC"
         check_project_xml "$PROJECT_STOCHASTIC"
     fi
 
     if [ "$RUN_DETERMINISTIC" = true ]; then
-        [ -f "$PROJECT_DETERMINISTIC" ] || { log_error "Deterministic project not found: $PROJECT_DETERMINISTIC"; return 1; }
+        [ -f "$PROJECT_DETERMINISTIC" ] || { log_error "Deterministic project not found: $PROJECT_DETERMINISTIC (set --deterministic-project)"; return 1; }
         log_debug "✓ Deterministic project: $PROJECT_DETERMINISTIC"
         check_project_xml "$PROJECT_DETERMINISTIC"
     fi
