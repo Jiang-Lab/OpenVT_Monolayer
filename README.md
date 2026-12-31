@@ -27,17 +27,88 @@ The [CompuCell3D projects](CompuCell3D/) implement the OpenVT monolayer benchmar
 
 ### Run a project
 
-1. Install [CompuCell3D](https://compucell3d.org/) with Player. The project descriptors declare format version `4.6.0`. The scripts use the CompuCell3D Python environment; the monolayer models use NumPy, and the no-inhibition variant also imports SciPy.
+1. Install [CompuCell3D](https://compucell3d.org/) with Player. The manuscript simulations used CompuCell3D 4.8 and 4.9. The project descriptors declare format version `4.6.0`, which is distinct from the installed engine version. For reproducibility, record the full engine version used for each experiment. The scripts use the CompuCell3D Python environment; the monolayer models use NumPy, and the no-inhibition variant also imports SciPy.
 2. Clone or download the repository. Keep each `.cc3d` file next to its own `Simulation/` directory. The XML defines the simulation configuration, while the Python steppables implement model behavior and record outputs.
-3. Open the desired `.cc3d` file in Player and press **Run**. For batch jobs, use Bash and inspect the runner's options with `bash run_multiple.sh --help` or `bash run_beta_gamma.sh --help` from its project folder. The supplied runners contain machine-specific defaults: point the runner at your CompuCell3D executable, the checked-out project and a writable output directory before launching. Use the path flags listed in the help; where no project-path flag is available, update the project path in a local copy of the script.
+3. Open the desired `.cc3d` file in Player and press **Run**, or use the Bash launchers described below. The examples assume a Unix-like shell (macOS/Linux), Bash, and a working CC3D installation. Python 3 is also needed for the two sweep runners' summary or project-copy/monitoring steps.
 
-For example, from the repository root, preview the inhibition sweep without launching simulations:
+#### Batch launcher paths
+
+The launchers resolve the checked-in project relative to the script, so they can be invoked from any working directory. Paths containing spaces must be quoted. The three legacy dual-mode runners are an exception: they require separately supplied projects, as described below.
+
+| Setting | Default | Override |
+| --- | --- | --- |
+| CC3D executable | `runScript.command` on `PATH`, then `runScript.sh` on `PATH`, otherwise `$HOME/CompuCell3D/runScript.command` | `CC3D_BIN` or `--cc3d-bin PATH` |
+| Project | The `.cc3d` file next to the launcher (relaxation and sweep runners) | `CC3D_PROJECT` or `--project PATH` |
+| Output root | Workflow-specific `output/<project-folder>/` beside the project folder; `sweep/` or `batch/` below that directory for monolayer launchers | `OUTPUT_ROOT` or `--output-root PATH` |
+
+Command-line path options take precedence over environment variables, which take precedence over defaults. Use absolute paths for overrides, especially on shared machines. The default `output/` directories are ignored by Git and are outside the source project directories, which matters because the inhibition snapshot runner copies its source project. Use a separate output root for each distinct experiment; do not mix runs with different scientific settings in one resume directory.
+
+From the repository root, set the installed runner explicitly for the following examples (replace the example path with the real one):
 
 ```bash
-bash CompuCell3D/4_inhibition/Monolayer_snapshots_to_10k/run_beta_gamma.sh \
-  --project "$PWD/CompuCell3D/4_inhibition/Monolayer_snapshots_to_10k/Monolayer.cc3d" \
-  --dry-run
+export CC3D_BIN="/path/to/CompuCell3D/runScript.command"
 ```
+
+If CC3D supplies `runScript.sh` on your installation, use its actual path instead. These are the same CC3D engine launch flags as before. Inspect any launcher with `bash path/to/script.sh --help`. Use Bash to run the scripts; executable permissions on the repository scripts are not required.
+
+#### 1. Mechanical relaxation
+
+```bash
+bash "CompuCell3D/1_relaxation/RELAXATION/Relaxation11Cells/run_multiple.sh" \
+  --reps 10 --parallel 1
+bash "CompuCell3D/1_relaxation/RELAXATION/Relaxation11+10Cells/run_multiple.sh" \
+  --reps 10 --parallel 1
+```
+
+Each launcher defaults to 10 replicates and 10 parallel jobs. The examples use one job at a time to reduce resource use. The checked-in XML files specify 1001 and 2501 steps respectively; the launcher exports extra settings, but the bundled relaxation steppables read only `K_RUN_NUMBER` among those settings. In particular, the runner's `--max-mcs` and `K_SEED` do not by themselves change the checked-in XML or seed CC3D. The existing per-replicate seed formula and output structure are unchanged.
+
+#### 2. Growth without inhibition
+
+Open the bundled `Monolayer.cc3d` in Player, or launch it directly, for example:
+
+```bash
+mkdir -p "$PWD/CompuCell3D/2_no_inhibition/output/direct"
+BETA=0 GAMMA=0 STOCHASTIC=0 "$CC3D_BIN" \
+  -i "$PWD/CompuCell3D/2_no_inhibition/Monolayer_no_inhibition/Monolayer.cc3d" \
+  -o "$PWD/CompuCell3D/2_no_inhibition/output/direct"
+```
+
+The bundled model defaults to deterministic division and a 1,000-cell target; setting `STOCHASTIC=1` explicitly selects its stochastic division rule. Record the chosen mode when reproducing an experiment.
+
+#### 3. Time to 10,000 cells
+
+Preview a selected subset using a fresh temporary output directory:
+
+```bash
+preview=$(mktemp -d)
+sweep="CompuCell3D/3_time_to_10k/Monolayer_time_to_10k/run_beta_gamma.sh"
+bash "$sweep" --gamma --values "0.7 0.75" --dry-run --output-root "$preview"
+```
+
+Run the existing default gamma sweep, or select the beta sweep:
+
+```bash
+bash "$sweep"
+bash "$sweep" --beta
+```
+
+The default is one replicate per value, one job at a time, and a 10,000-cell target. `--both` runs the two axes separately, not a factorial grid. The parameter lists, seed formula, output cadence, and one-axis-at-a-time model settings are unchanged. The intended experimental endpoint is the target population, not a prescribed MCS limit. The XML step count and `K_MAX_MCS` are large implementation placeholders, chosen with the expectation that the model reaches the target well before them. Both numerical values are unchanged, and there is no wall-clock timeout. The runner records `SUCCESS` when it detects the target milestone, `STOPPED` for a clean exit without the target, or `FAILED`; use `--retry-failed` to retry non-successful runs and `--summary-only` with the same output root to rebuild summary CSVs.
+
+#### 4. Growth with inhibition and snapshots
+
+```bash
+snapshot_sweep="CompuCell3D/4_inhibition/Monolayer_snapshots_to_10k/run_beta_gamma.sh"
+bash "$snapshot_sweep" --dry-run
+bash "$snapshot_sweep" --both
+```
+
+This runner uses five beta cases and three gamma cases with the other threshold zero. Defaults: one replicate per case, one job at a time, a 10,000-cell target, a 1,000,000 MCS limit, snapshots every 1,000 MCS, and base seed 2026. It creates a new batch directory and private project copies, preserving the existing seed and snapshot setup. `--quick-test` runs the selected cases with a 100 MCS limit; use a separate output root for testing.
+
+#### Legacy dual-mode batch runners
+
+The three monolayer `run_multiple.sh` files are copies of a legacy runner that chooses division mode by which project it launches. They expect a separate stochastic project and deterministic project; that original pair is not bundled in this checkout. The no-inhibition model uses a `STOCHASTIC` environment switch (which the legacy launcher unsets), and the time-to-target and snapshot models fix stochastic division to true. The legacy runners therefore require the actual matching projects via `--stochastic-project PATH` and `--deterministic-project PATH`, or the environment variables `PROJECT_STOCHASTIC` and `PROJECT_DETERMINISTIC`. Use `--stochastic-only` or `--deterministic-only` to select just one explicitly supplied project. Do not pass either bundled stochastic-only model as the deterministic project. For the bundled workflows, use the direct/Player and workflow-specific sweep commands above.
+
+**Preview behavior:** `--dry-run` in the relaxation, legacy batch and time-to-target runners validates the project and CC3D executable and writes preview metadata/status files, but does not start CC3D. Point it at a fresh output root, not your results. The snapshot sweep's `--dry-run` is read-only and does not require CC3D.
 
 The monolayer workflows write `CC3D_5T_Monolayer_Metric_Data.csv` and, depending on the run configuration, cell centroid and cell-property snapshots. When present, `timing.csv` maps snapshot indices to recorded times. The time-to-target workflow also writes `cell_count_milestones.csv`. MCS means Monte Carlo steps.
 
